@@ -161,3 +161,10 @@ cython_debug/
 
 
 pruebas.py
+img_1.png
+img.png
+.idea/vcs.xml
+.idea/modules.xml
+.idea/misc.xml
+.idea/inspectionProfiles/profiles_settings.xml
+.idea/EasyMCP2221-GUI.iml

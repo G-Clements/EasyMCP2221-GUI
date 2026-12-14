@@ -72,6 +72,25 @@ class I2CUserInterfaceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.root.destroy()
 
+    def test_dragging_fields_divider_resizes_both_editors(self):
+        window = tk.Toplevel(self.root)
+        window.geometry("1200x1100")
+        frame = I2C_terminal_frame(window, FakeDevice())
+        frame.pack(fill=tk.BOTH, expand=True)
+        self.root.update()
+
+        before = (frame.write_fields_text.winfo_height(), frame.write_values_text.winfo_height())
+        x, y = frame.fields_panes.sash_coord(0)
+        frame.fields_panes.event_generate("<ButtonPress-1>", x=x + 5, y=y + 3)
+        frame.fields_panes.event_generate("<B1-Motion>", x=x + 5, y=y + 83)
+        frame.fields_panes.event_generate("<ButtonRelease-1>", x=x + 5, y=y + 83)
+        self.root.update()
+
+        self.assertGreater(frame.write_fields_text.winfo_height(), before[0])
+        self.assertGreater(frame.write_values_text.winfo_height(), before[1])
+        self.assertTrue(frame.results.winfo_ismapped())
+        window.destroy()
+
     def test_create_and_remove_profiles_preserves_file(self):
         frame = I2C_terminal_frame(self.root, FakeDevice())
         with tempfile.TemporaryDirectory(dir=".") as directory:
