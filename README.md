@@ -37,6 +37,9 @@ On ubuntu, Tkinter library cannot be installed by `pip`. It needs to be installe
 
     sudo apt-get install python3-tk
 
+## MCP2221 connection recovery
+
+If no MCP2221 is connected when the workbench starts, it asks you to connect one and choose **Retry**, or choose **Cancel** to quit. If the device disconnects while the workbench is running, reconnect it and choose **Retry**, or choose **Cancel** to quit. Retry reopens the device and refreshes its status; an interrupted I2C or other operation is not replayed automatically.
 
 ## Screenshots
 

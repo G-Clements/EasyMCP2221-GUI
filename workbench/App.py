@@ -2,7 +2,7 @@ import os
 import sys
 import tkinter as tk
 from tkinter import ttk
-from tkinter.messagebox import showinfo, showerror, showwarning, askyesno
+from tkinter.messagebox import showinfo, showerror, showwarning, askyesno, askretrycancel
 
 import logging
 logger = logging.getLogger(__name__)
@@ -19,14 +19,45 @@ from ADC_graph_frame import ADC_graph_frame
 import EasyMCP2221
 
 
+class DeviceProxy:
+    def __init__(self):
+        self._device = None
+
+    def set_device(self, device):
+        self._device = device
+
+    @staticmethod
+    def close_device(device):
+        close = getattr(device, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                logger.warning("Could not close the MCP2221 handle", exc_info=True)
+
+    def disconnect(self):
+        device = self._device
+        self._device = None
+        if device is not None:
+            self.close_device(device)
+
+    def __getattr__(self, name):
+        if self._device is None:
+            raise RuntimeError("MCP2221 is not connected")
+        return getattr(self._device, name)
+
+
 class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
 
-        self.mcp = None
+        self.mcp = DeviceProxy()
         self.reading_period = 100
         self.i2c_scanning = False # ADC, GPIO and INT reading interferes with the I2C scan.
+        self._read_after_id = None
+        self._recovering = False
+        self.startup_cancelled = False
 
         # Global status
         self.sts = {
@@ -87,11 +118,14 @@ class App(tk.Tk):
             self.call('wm', 'iconphoto', self._w, logo)
 
 
-        self.connect()
+        self.title("EasyMCP2221 Workbench - Electrónica y ciencia")
+        self.protocol("WM_DELETE_WINDOW", self.quit_click)
+        if not self.connect(startup=True):
+            self.startup_cancelled = True
+            self.destroy()
+            return
 
         self.main_window()
-        self.load_flash()
-        self.mcp.reset()
 
         # Read/update main loop
         self.read_mcp_loop()
@@ -175,8 +209,11 @@ class App(tk.Tk):
 
 
     def read_mcp_loop(self, *args):
+        self._read_after_id = None
+        if self._recovering:
+            return
         if self.i2c_scanning:
-            self.after(self.reading_period, self.read_mcp_loop)
+            self._schedule_read_loop()
             return
 
         try:
@@ -185,8 +222,7 @@ class App(tk.Tk):
             int_read = self.mcp.IOC_read()
         except Exception as e:
             logger.critical("Read error: " + str(e))
-            showerror("Error", "Error reading MCP2221.")
-            self.destroy()
+            self._recover_connection(e)
             return
 
         for i in (0,1,2,3):
@@ -197,19 +233,68 @@ class App(tk.Tk):
 
         self.sts["int"].set(int_read)
 
-        self.after(self.reading_period, self.read_mcp_loop)
+        self._schedule_read_loop()
 
 
-    def connect(self):
+    def _schedule_read_loop(self):
+        if self._recovering or self.startup_cancelled or self._read_after_id is not None:
+            return
+        self._read_after_id = self.after(self.reading_period, self.read_mcp_loop)
+
+
+    def _cancel_scheduled_read(self):
+        if self._read_after_id is not None:
+            try:
+                self.after_cancel(self._read_after_id)
+            except tk.TclError:
+                pass
+            self._read_after_id = None
+
+
+    def _recover_connection(self, error):
+        logger.critical("MCP2221 connection lost: %s", error)
+        self._recovering = True
+        self._cancel_scheduled_read()
         try:
-            self.mcp = EasyMCP2221.Device()
-        except Exception as e:
-            logger.critical('Device not found: ' + str(e))
-            showerror('Device not found', str(e))
-            sys.exit()
+            connected = self.connect()
+        finally:
+            self._recovering = False
+        if not connected:
+            self.destroy()
+            return False
+        self._schedule_read_loop()
+        return True
+
+
+    def connect(self, startup=False):
+        self.mcp.disconnect()
+        while True:
+            device = None
+            try:
+                device = EasyMCP2221.Device()
+                device_flash = device.read_flash_info()
+                if startup:
+                    device.reset()
+                self._apply_flash_info(device_flash)
+                self.mcp.set_device(device)
+                return True
+            except Exception as e:
+                if device is not None:
+                    self.mcp.close_device(device)
+                logger.critical("Device connection failed: %s", e)
+                if startup:
+                    title = "MCP2221 not found"
+                    message = "Connect an MCP2221, then choose Retry. Choose Cancel to quit."
+                else:
+                    title = "MCP2221 disconnected"
+                    message = "Reconnect the MCP2221, then choose Retry. Choose Cancel to quit.\n\n" + str(e)
+                if not askretrycancel(title, message, parent=self):
+                    return False
 
 
     def quit_click(self):
+        self._cancel_scheduled_read()
+        self.mcp.disconnect()
         self.destroy()
 
 
@@ -248,7 +333,10 @@ class App(tk.Tk):
         #self.sts["clk"]["duty"].set("25")
 
 
-        device_flash = self.mcp.read_flash_info()
+        self._apply_flash_info(self.mcp.read_flash_info())
+
+
+    def _apply_flash_info(self, device_flash):
 
         self.sts["strings"]["description"].set(device_flash["USB_PRODUCT"])
         self.sts["strings"]["serial"].set("USB serial: %s" % device_flash["USB_SERIAL"])
@@ -280,12 +368,11 @@ class App(tk.Tk):
         logger.info("Reset")
         try:
             self.mcp.reset()
-        except:
-            showerror('Reset error', str(e))
-            self.destroy()
+            self.load_flash()
+        except Exception as e:
+            logger.exception("Reset failed")
+            self._recover_connection(e)
             return
-
-        self.load_flash()
 
 
     def i2cscan_click(self):
@@ -301,8 +388,19 @@ class App(tk.Tk):
 
         # ADC, GPIO and INT reading interferes with the I2C scan.
         self.i2c_scanning = True
-        i2cscan = I2Cscan_window(self, self.mcp, self.i2c_tab.set_address)
-        self.wait_window(i2cscan)
+        try:
+            i2cscan = I2Cscan_window(
+                self,
+                self.mcp,
+                self.i2c_tab.set_address,
+                on_scan_finished=self._i2c_scan_finished,
+            )
+            self.wait_window(i2cscan)
+        finally:
+            self.i2c_scanning = False
+
+
+    def _i2c_scan_finished(self):
         self.i2c_scanning = False
 
 

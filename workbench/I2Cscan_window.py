@@ -15,7 +15,7 @@ class I2Cscan_window(tk.Toplevel):
     FIRST_ADDRESS = 0x08
     LAST_ADDRESS = 0x77
 
-    def __init__(self, root, mcp, on_address_selected=None):
+    def __init__(self, root, mcp, on_address_selected=None, on_scan_finished=None):
         super().__init__(root)
         self.title("I2C Scan")
         x = root.winfo_x() + root.winfo_width() // 2 - 360 // 2
@@ -23,6 +23,8 @@ class I2Cscan_window(tk.Toplevel):
         self.geometry(f"+{x}+{y}")
         self.mcp = mcp
         self.on_address_selected = on_address_selected
+        self.on_scan_finished = on_scan_finished
+        self.scan_completion_notified = False
         self.events = queue.Queue()
         self.cancel_requested = Event()
         self.scan_finished = False
@@ -91,6 +93,10 @@ class I2Cscan_window(tk.Toplevel):
                     showerror("I2C scan error", event[1], parent=self)
                 elif event[0] == "done":
                     self.scan_finished = True
+                    if not self.scan_completion_notified:
+                        self.scan_completion_notified = True
+                        if self.on_scan_finished is not None:
+                            self.on_scan_finished()
                     if not self.cancel_requested.is_set() and self.label["text"].startswith("Trying address"):
                         self.label["text"] = f"Scan complete: {len(self.found_addresses)} device(s) found."
                     elif self.cancel_requested.is_set():

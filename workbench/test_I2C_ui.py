@@ -207,6 +207,27 @@ class I2CUserInterfaceTests(unittest.TestCase):
         self.assertEqual(selected, [0x50])
         self.root.update()
 
+    def test_scan_error_notifies_app_when_worker_finishes(self):
+        class DisconnectedDevice:
+            def I2C_speed(self, speed):
+                raise OSError("USB device disconnected")
+
+        finished = []
+        with patch("I2Cscan_window.showerror"):
+            window = I2Cscan_window(
+                self.root,
+                DisconnectedDevice(),
+                on_scan_finished=lambda: finished.append(True),
+            )
+            deadline = time.monotonic() + 5
+            while not window.scan_finished and time.monotonic() < deadline:
+                self.root.update()
+                time.sleep(0.01)
+
+        self.assertTrue(window.scan_finished)
+        self.assertEqual(finished, [True])
+        window.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

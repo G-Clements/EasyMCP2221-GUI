@@ -30,4 +30,5 @@ if __name__ == "__main__":
 
 
     app = App()
-    app.mainloop()
+    if not app.startup_cancelled:
+        app.mainloop()
