@@ -11,6 +11,10 @@ from GP_frame import GP_frame
 from Device_frame import Device_frame
 from Control_frame import Control_frame
 from I2Cscan_window import I2Cscan_window
+from I2C_terminal_frame import I2C_terminal_frame
+from UART_terminal_frame import UART_terminal_frame
+from Settings_frame import Settings_frame
+from ADC_graph_frame import ADC_graph_frame
 
 import EasyMCP2221
 
@@ -102,6 +106,7 @@ class App(tk.Tk):
         # Create 2x4 layout and frames
         for i in (0,1,2,3):
             self.columnconfigure(i, weight=1, uniform="gpio")
+        self.rowconfigure(1, weight=1)
 
         gridding = {
             'sticky': "nsew",
@@ -136,13 +141,37 @@ class App(tk.Tk):
         ttk.Button(buttons_frame, text="Reset",    command=self.reset_click).pack(**options)
         ttk.Button(buttons_frame, text="I2C Scan", command=self.i2cscan_click).pack(**options)
 
+        # Main Notebook
+        self.notebook = ttk.Notebook(self)
+        self.notebook.grid(row=1, column=0, columnspan=4, sticky="nsew", padx=10, pady=10)
+
+        # Pins Tab
+        self.pins_tab = ttk.Frame(self.notebook)
+        self.notebook.add(self.pins_tab, text="Pins (GPIO/ADC/DAC)")
+
+        for i in (0,1,2,3):
+            self.pins_tab.columnconfigure(i, weight=1, uniform="gpio")
+
         # GPIO frames
         self.gp_frame = []
 
         for pin in (0,1,2,3):
-            frame = GP_frame(self, pin, self.sts, self.mcp)
-            frame.grid(row=1, column=pin, **gridding)
+            frame = GP_frame(self.pins_tab, pin, self.sts, self.mcp)
+            frame.grid(row=0, column=pin, **gridding)
             self.gp_frame.append(frame)
+
+        # Future tabs will go here
+        self.i2c_tab = I2C_terminal_frame(self.notebook, self.mcp)
+        self.notebook.add(self.i2c_tab, text="I2C Terminal")
+
+        self.uart_tab = UART_terminal_frame(self.notebook)
+        self.notebook.add(self.uart_tab, text="UART Terminal")
+
+        self.settings_tab = Settings_frame(self.notebook, self.mcp, self.sts)
+        self.notebook.add(self.settings_tab, text="Settings")
+
+        self.graph_tab = ADC_graph_frame(self.notebook, self.sts)
+        self.notebook.add(self.graph_tab, text="ADC Graph")
 
 
     def read_mcp_loop(self, *args):
@@ -262,9 +291,17 @@ class App(tk.Tk):
     def i2cscan_click(self):
         logger.info("I2C Scan")
 
+        if not askyesno(
+            "I2C scan warning",
+            "Scanning probes I2C addresses and may affect some devices. "
+            "Reserved addresses are skipped. Continue?",
+            parent=self,
+        ):
+            return
+
         # ADC, GPIO and INT reading interferes with the I2C scan.
         self.i2c_scanning = True
-        i2cscan = I2Cscan_window(self, self.mcp)
+        i2cscan = I2Cscan_window(self, self.mcp, self.i2c_tab.set_address)
         self.wait_window(i2cscan)
         self.i2c_scanning = False
 

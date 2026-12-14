@@ -1,2 +1,3 @@
 tk
 EasyMCP2221>=1.7.0
+pyserial
