@@ -100,7 +100,28 @@ Each read-result row has one JSON field definition. The table shows its JSON, ra
 }
 ```
 
-In Register mode, `register` is the field's address within the single contiguous read, relative to the command's starting register; field bytes must fit inside the configured read length. In Direct mode, use `byte_offset` instead, such as `"byte_offset": 0`. If neither address key is present, fields keep the legacy sequential layout. `bits` specifies the field width; use optional `bit_offset` to select a bit slice within the required bytes. Signed fields use two's-complement representation. Here `offset` is an engineering-value offset, not a byte offset. Raw hexadecimal data and custom write fields are alternatives for a command.
+In Register mode, `register` is the field's register address. The terminal subtracts the command's starting register to find the field's byte position within the single contiguous read; the field cannot start before that register, and its bytes must fit inside the configured read length. In Direct mode, use `byte_offset` instead, such as `"byte_offset": 0`. If neither address key is present, fields keep the legacy sequential layout. `bits` specifies the field width; use optional `bit_offset` to select a bit slice within the required bytes. Signed fields use two's-complement representation. Here `offset` is an engineering-value offset, not a byte offset. Raw hexadecimal data and custom write fields are alternatives for a command.
+
+#### JSON field values
+
+Write layout entries and read-field rows use the following field-definition keys. Keys marked optional can be omitted; their defaults are applied automatically.
+
+| Key | Meaning | Default / accepted values |
+|---|---|---|
+| `name` | Label for the field. For a write layout, this must also be a key in the Physical write values object. Names must be unique within the layout. | Required, non-empty text |
+| `bytes` | Number of bytes used to store the field. This is the container width, even when only some bits are meaningful. | `1`, or enough bytes for `bits`; integer from `1` to `8` |
+| `bits` | Number of meaningful value bits. On read, this is the initial bit width; `bit_length` overrides it when supplied. | All bits in `bytes`, or `8` bits if `bytes` is omitted; integer from `1` to `64` |
+| `bit_length` | Number of bits to encode or extract. Overrides `bits`; the selected range must fit inside `bytes`. | `bits`, or all bits in `bytes` |
+| `bit_offset` | Number of low-order bits to skip before encoding or extracting the value. For example, `2` with a length of `3` selects bits 2–4. | `0`; the selected range must fit inside `bytes` |
+| `signed` | Whether the field is a signed two's-complement integer. When true, the top selected bit is the sign bit. | `false` |
+| `endian` | Byte order used to interpret the field's bytes. | `"big"` or `"little"`; defaults to `"big"` |
+| `scale` | Multiplier between the stored integer and the physical value. It must not be zero. | `1` |
+| `offset` | Engineering-value offset. Reads calculate `raw * scale + offset`; writes calculate `(physical value - offset) / scale` and round to an integer. It is not a byte or register offset. | `0` |
+| `unit` | Descriptive unit appended to a displayed read value, such as `"C"` or `"V"`. It does not affect conversion. | Empty text |
+| `register` | Read-field location as a register address. The terminal subtracts the command's starting register to get the byte position in that one contiguous read; available only in Register mode. | Optional non-negative address not before the command's start; cannot be combined with `byte_offset` |
+| `byte_offset` | Read-field location as a zero-based byte position in the returned data. Use this in Direct mode. | Optional non-negative byte index; cannot be combined with `register` |
+
+If neither `register` nor `byte_offset` is present, read fields are placed sequentially after the preceding field (the first begins at byte `0`). Explicit locations may overlap. Every read field must fit within the command's configured **Read bytes** length. These location keys do not start extra I2C transactions; they describe fields in the same read result. For writes, layout entries are encoded in list order, and the Physical write values object supplies one numeric value for each entry's `name`.
 
 The address accepts decimal or `0x`-prefixed hexadecimal and is validated as a 7-bit address (`0x00`–`0x7F`). The terminal also validates speeds supported by EasyMCP2221 (47–400 kHz), register widths, hexadecimal bytes, read lengths, field layouts, and conversion ranges before sending a command. Transaction history includes timestamps and bus diagnostics, and can be repeated or exported as JSON.
 
